@@ -239,7 +239,7 @@ multfsusie <- function(Y, X, L = 2,
                        multfsusie.obj=NULL,
                        posthoc_prior_active=0.5,
                        posthoc_variant_prior=NULL,
-                       standardize_Y=TRUE,
+                       standardize_Y=FALSE,
                        residual_variance=NULL)
 
 
