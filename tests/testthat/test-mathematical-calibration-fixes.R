@@ -227,7 +227,7 @@ test_that("low-count univariate traits contribute no posterior variance", {
   expect_equal(observed, rep(0, 3))
 })
 
-test_that("functional residual variance is one scalar per modality", {
+test_that("legacy functional residual variance is one scalar per modality", {
   obj <- structure(list(n_wac = list(2L, 3L)), class = "multfsusie")
 
   updated <- update_residual_variance(
@@ -258,11 +258,11 @@ test_that("functional residual variance is one scalar per modality", {
                Y_f = list(matrix(0, nrow = 4, ncol = 2),
                           matrix(0, nrow = 4, ncol = 3))),
       X = matrix(rnorm(8), nrow = 4),
-      sigma2 = list(sd_u = NULL, sd_f = list(1, c(1, 1, 1))),
+      sigma2 = list(sd_u = NULL, sd_f = list(1, c(1, 1))),
       low_trait = list(low_u = integer(0),
                        low_wc = list(integer(0), integer(0)))
     ),
-    "one variance per functional modality"
+    "number of wavelet coefficients"
   )
 })
 

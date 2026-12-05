@@ -74,11 +74,10 @@ cal_KL_l.multfsusie <- function(multfsusie.obj, l, Y, X, list_indx_lst,ind_analy
       idx <- ind_analysis$idx_f[[k]]
       X_k <- X[idx, , drop=FALSE]
       expected_log_likelihood_ratio <- expected_log_likelihood_ratio +
-        sum(R_l$Y_f[[k]][idx, , drop=FALSE] *
-              (X_k %*% EF$post_f[[k]])) /
-          multfsusie.obj$sigma2$sd_f[k] -
-        sum(colSums(X_k^2) * rowSums(EF2$post_f_sd2[[k]])) /
-          (2 * multfsusie.obj$sigma2$sd_f[k])
+        sum((colSums(R_l$Y_f[[k]][idx, , drop=FALSE] *
+                       (X_k %*% EF$post_f[[k]])) -
+               colSums(colSums(X_k^2) * EF2$post_f_sd2[[k]]) / 2) /
+              multfsusie.obj$sigma2$sd_f[[k]])
     }
   }
 
@@ -140,14 +139,10 @@ loglik_SFR.multfsusie <- function(multfsusie.obj, l, Y ,X,ind_analysis , ... )
 
   }
   if(!is.null(Y$Y_f)){
-    sum_over_effect <- sum_over_effect+Reduce("+", lapply( 1:length(Y$Y_f),
-                                                           function(k)  sum(stats::dnorm(Y$Y_f[[k]][  ind_analysis$idx_f[[k]],],
-                                                                                  0,
-                                                                                  sqrt(multfsusie.obj$sigma2$sd_f[k]),
-                                                                                  log = TRUE)
-                                                           )
-    )
-    )
+    sum_over_effect <- sum_over_effect + sum(vapply(seq_along(Y$Y_f), function(k) {
+      y <- Y$Y_f[[k]][ind_analysis$idx_f[[k]], , drop = FALSE]
+      .mvf_gaussian_loglik(colSums(y^2), nrow(y), multfsusie.obj$sigma2$sd_f[[k]])
+    }, numeric(1)))
   }
 
   loglik <- lBF_model + sum_over_effect
@@ -212,12 +207,9 @@ loglik_SFR_post.multfsusie <- function(multfsusie.obj, l,Y,X, ind_analysis,  ...
       X_k <- X[idx, , drop=FALSE]
       y_k <- Y$Y_f[[k]][idx, , drop=FALSE]
       posterior_mean <- X_k %*% EF$post_f[[k]]
-      expected_signal_ss <- sum(colSums(X_k^2) *
-                                  rowSums(EF2$post_f_sd2[[k]]))
-
-      -0.5 * length(idx) * ncol(y_k) * log(2 * pi * s2$sd_f[k]) -
-        (sum(y_k^2) - 2 * sum(y_k * posterior_mean) +
-           expected_signal_ss) / (2 * s2$sd_f[k])
+      expected_signal_ss <- colSums(colSums(X_k^2) * EF2$post_f_sd2[[k]])
+      .mvf_gaussian_loglik(colSums(y_k^2) - 2 * colSums(y_k * posterior_mean) +
+                             expected_signal_ss, length(idx), s2$sd_f[[k]])
     }, numeric(1)))
   }
 
@@ -249,7 +241,8 @@ Eloglik <- function    (multfsusie.obj, Y, X,ind_analysis,  ...)
 #' @keywords internal
 Eloglik.multfsusie <-  function (multfsusie.obj,Y ,X,ind_analysis, ... ) {
   out <- 0
-  R2 <- get_ER2( multfsusie.obj, Y, X, ind_analysis=ind_analysis)
+  R2 <- get_ER2(multfsusie.obj, Y, X, ind_analysis=ind_analysis,
+                 by_coefficient = TRUE)
   if( !is.null( Y$Y_u)){
     n_col <- ncol(Y$Y_u)
     out <- out + sum(vapply(seq_len(n_col), function(k) {
@@ -261,10 +254,8 @@ Eloglik.multfsusie <-  function (multfsusie.obj,Y ,X,ind_analysis, ... ) {
   if( !is.null(Y$Y_f)){
     out <- out + sum(vapply(seq_along(Y$Y_f), function(k) {
       n_observed <- length(ind_analysis$idx_f[[k]])
-      n_coefficients <- ncol(Y$Y_f[[k]])
-      -(n_observed * n_coefficients / 2) *
-        log(2 * pi * multfsusie.obj$sigma2$sd_f[k]) -
-        R2$f[k] / (2 * multfsusie.obj$sigma2$sd_f[k])
+      .mvf_gaussian_loglik(R2$f[[k]], n_observed,
+                           multfsusie.obj$sigma2$sd_f[[k]])
     }, numeric(1)))
   }
 

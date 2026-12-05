@@ -329,7 +329,13 @@ is.functional <- function(Y, min_levres =4 ){
                   "` is not aligned with the outcomes"))
     }
     fixed <- !is.na(requested)
-    sigma2[[component]][fixed] <- requested[fixed]
+    if (is.list(sigma2[[component]])) {
+      for (k in which(fixed)) {
+        sigma2[[component]][[k]][] <- requested[k]
+      }
+    } else {
+      sigma2[[component]][fixed] <- requested[fixed]
+    }
   }
   sigma2
 }
@@ -591,11 +597,15 @@ which_notNA_pos <-  function( Y){
 }
 
 
-init_var_multf <- function(Y){
+init_var_multf <- function(Y, residual_noise = "constant"){
   sigma2          <- list()
   variance_floor <- sqrt(.Machine$double.eps)
 
-  if(!is.null(Y$Y_f)){
+  if (!is.null(Y$Y_f) && residual_noise == "per_coefficient") {
+    sigma2$sd_f <- lapply(Y$Y_f, function(y) {
+      pmax(colMeans(y^2, na.rm = TRUE), variance_floor)
+    })
+  } else if(!is.null(Y$Y_f)){
 
     sigma2$sd_f     <- pmax(sapply(1:length(Y$Y_f) ,
                         function( k) mean(apply( Y$Y_f[[k]],

@@ -2,6 +2,24 @@
 
 R package implementing the multiple and multivariate functional Sum of Single Effect methods.
 
+Functional outcomes now default to `residual_noise = "per_coefficient"`:
+each wavelet coefficient has its own independently estimated residual variance.
+This uses posterior expected residual sums of squares, including uncertainty
+in effects and SNP assignments, as in the coefficient-noise implementation of
+`fsusieR` on `dev_pf`. Install that updated `fsusieR` checkout before using this
+development version. Interpolation-induced correlations are still ignored.
+
+```r
+fit <- multfsusie(Y, X, residual_noise = "per_coefficient")
+fit$sigma2$sd_f[[1]]  # variances for the first functional modality
+```
+
+Use `residual_noise = "constant"` for the previous scalar-per-modality model.
+Calls supplying `residual_variance` without `residual_noise` retain that previous
+model. With explicit coefficient noise, a fixed modality variance is applied to
+all its coefficients. Univariate outcomes always have one variance per trait.
+Resumed fits inherit their original noise model.
+
 ## Quick Start
 
 Install and load the package:

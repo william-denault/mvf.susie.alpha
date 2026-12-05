@@ -123,6 +123,18 @@
 #' use \code{NA} for entries that should continue to be estimated. A fixed entry
 #' requires \code{standardize_Y = FALSE} for the same modality and cannot be
 #' combined with \code{quantile_trans = TRUE}.
+#' @param residual_noise Residual noise model for functional outcomes. The
+#' default, \code{"per_coefficient"}, independently estimates one variance per
+#' wavelet coefficient in each modality. \code{"constant"} estimates one
+#' variance per functional modality. Univariate traits retain one variance each.
+#' Estimates use posterior expected squared residuals, including coefficient
+#' and variable-assignment uncertainty, and are floored at
+#' \code{sqrt(.Machine$double.eps)}. Both modes use a diagonal noise model;
+#' interpolation-induced correlations are not estimated. Supplying
+#' \code{residual_variance} without this argument selects \code{"constant"}
+#' for compatibility. With explicit \code{"per_coefficient"}, a fixed modality
+#' variance applies to every coefficient in that modality. Resumed fits inherit
+#' their original noise model; changing it requires a new fit.
 #' @param  max_step number of iteration in a given pass of the multfsusie function, see vignette on large fitting procedure for details
 #' @param multfsusie.obj a multfsusie object that was previously fitted on the same data the one currently being analysed, see vignette on large fitting procedure for details
 #' @return A \code{"multfsusie"} object. Effect-indexed fields have length
@@ -131,6 +143,14 @@
 #' use the original columns of \code{X}. \code{variable_index} records the
 #' columns used for fitting and \code{removed_variable_index} records excluded
 #' constant columns.
+#' The \code{residual_noise} field records the noise model. In
+#' \code{"per_coefficient"} mode, \code{sigma2$sd_f} is a list containing one
+#' variance vector per functional modality, in the order returned by the
+#' wavelet transform (detail coefficients followed by the scaling coefficient).
+#' In \code{"constant"} mode it is a numeric vector of modality variances.
+#' Despite their names, \code{sd_f} and \code{sd_u} store variances, not standard
+#' deviations. Convergence in coefficient mode checks both SNP probabilities
+#' and relative variance changes, including when \code{L = 1}.
 #' @export
 #' @examples
 #' library(mvf.susie.alpha)
@@ -240,12 +260,14 @@ multfsusie <- function(Y, X, L = 2,
                        posthoc_prior_active=0.5,
                        posthoc_variant_prior=NULL,
                        standardize_Y=FALSE,
-                       residual_variance=NULL)
+                       residual_variance=NULL,
+                       residual_noise=c("per_coefficient", "constant"))
 
 
 {
   standardize_Y_missing <- missing(standardize_Y)
   residual_variance_missing <- missing(residual_variance)
+  residual_noise_missing <- missing(residual_noise)
   pt <- proc.time()
 
   if (!is.numeric(nullweight) || length(nullweight) != 1L ||
@@ -277,6 +299,18 @@ multfsusie <- function(Y, X, L = 2,
       residual_variance <- multfsusie.obj$residual_variance_requested
     }
   }
+  if (!is.null(multfsusie.obj)) {
+    stored_noise <- multfsusie.obj$residual_noise
+    if (is.null(stored_noise)) stored_noise <- "constant"
+    if (residual_noise_missing) residual_noise <- stored_noise
+    if (!identical(match.arg(residual_noise), stored_noise)) {
+      stop("residual_noise does not match the supplied multfsusie object")
+    }
+  } else if (residual_noise_missing && !is.null(residual_variance)) {
+    # Preserve existing calls that supply fixed modality variances.
+    residual_noise <- "constant"
+  }
+  residual_noise <- match.arg(residual_noise)
   standardize_Y <- .normalize_standardize_Y(standardize_Y, Y)
   residual_variance <- .normalize_residual_variance(residual_variance, Y)
   .validate_multfsusie_response_controls(
@@ -521,13 +555,14 @@ multfsusie <- function(Y, X, L = 2,
   }
 
   initial_sigma2 <- .apply_fixed_residual_variance(
-    init_var_multf(Y_data),
+    init_var_multf(Y_data, residual_noise),
     residual_variance
   )
   prior_sigma2 <- list(
     sd_f = if (is.null(Y_data$Y_f)) NULL else rep(1, length(Y_data$Y_f)),
     sd_u = if (is.null(Y_data$Y_u)) NULL else rep(1, ncol(Y_data$Y_u))
   )
+  if (residual_noise == "per_coefficient") prior_sigma2 <- initial_sigma2
   if (!is.null(prior_sigma2$sd_f)) {
     prior_sigma2$sd_f[!standardize_Y$Y_f] <-
       initial_sigma2$sd_f[!standardize_Y$Y_f]
@@ -571,6 +606,7 @@ multfsusie <- function(Y, X, L = 2,
                                            ind_analysis  = ind_analysis,
                                            tol_null_prior= tol_null_prior,
                                            lbf_min       = lbf_min )
+    multfsusie.obj$residual_noise <- residual_noise
     multfsusie.obj <- update_residual_variance(
       multfsusie.obj,
       sigma2 = initial_sigma2
@@ -587,7 +623,9 @@ multfsusie <- function(Y, X, L = 2,
     check <- 3*tol
     iter <- 1
   }else{
+    multfsusie.obj$residual_noise <- residual_noise
     iter    <- multfsusie.obj$iter
+    if (residual_noise == "per_coefficient") iter <- iter + 1L
     check   <- multfsusie.obj$check
     G_prior <- multfsusie.obj$G_prior
     init    <- FALSE
@@ -616,7 +654,7 @@ multfsusie <- function(Y, X, L = 2,
   if(verbose){
     print("Initialization done")
   }
-  if( L==1)
+  if (L == 1 && residual_noise == "constant")
   {
 
 
@@ -687,6 +725,8 @@ multfsusie <- function(Y, X, L = 2,
     n_step=1
     while(check >tol & iter <=maxit & n_step<= max_step)
     {
+      old_alpha <- multfsusie.obj$alpha
+      old_sigma2 <- multfsusie.obj$sigma2
       for( l in 1:multfsusie.obj$L)
       {
 
@@ -733,6 +773,8 @@ multfsusie <- function(Y, X, L = 2,
                                      nullweight      = nullweight,
                                      low_trait       = low_trait,
                                      max_SNP_EM      = max_SNP_EM,
+                                     max_step        = if (residual_noise == "per_coefficient") max_step_EM else 1,
+                                     tol_null_prior  = if (residual_noise == "per_coefficient") tol_null_prior else 0.001,
                                      df              = df
           )
 
@@ -747,7 +789,10 @@ multfsusie <- function(Y, X, L = 2,
                                             low_trait       = low_trait,
                                             e               = e)
 
-        #
+        if (residual_noise == "per_coefficient") {
+          multfsusie.obj$KL[l] <- cal_KL_l(multfsusie.obj, l, Y_data, X,
+                                          list_indx_lst, ind_analysis)
+        }
 
       }#end for l in 1:L  -----
 
@@ -773,6 +818,11 @@ multfsusie <- function(Y, X, L = 2,
 
 
 
+      if (residual_noise == "per_coefficient") {
+        multfsusie.obj <- .mvf_noise_convergence(
+          multfsusie.obj, old_alpha, old_sigma2, cal_obj,
+          Y_data, X, ind_analysis, nullweight)
+      } else {
       multfsusie.obj <- test_stop_cond(multfsusie.obj      = multfsusie.obj,
                                        check               = check,
                                        cal_obj             = cal_obj,
@@ -781,6 +831,7 @@ multfsusie <- function(Y, X, L = 2,
                                        list_indx_lst       = list_indx_lst,
                                        ind_analysis        = ind_analysis,
                                        nullweight          = nullweight)
+      }
       check <- multfsusie.obj$check
 
 
@@ -796,7 +847,7 @@ multfsusie <- function(Y, X, L = 2,
   }#end else in if(L==1)
   #preparing output
   # browser()
-  if( multfsusie.obj$L>1){
+  if (multfsusie.obj$L > 1 || residual_noise == "per_coefficient") {
     if(check >tol &iter >maxit ){
       warning("Convergence not reached, fitting procedure stopped due to having reached the maximum number of iterations")
     }

@@ -33,11 +33,8 @@ init_prior_multfsusie <- function(Y,X, v1 ,
       sd_u = if (is.null(Y$Y_u)) NULL else rep(1, ncol(Y$Y_u))
     )
   }
-  if (!is.null(Y$Y_f) &&
-      (is.null(sigma2$sd_f) || length(sigma2$sd_f) != length(Y$Y_f) ||
-       anyNA(sigma2$sd_f) || any(!is.finite(sigma2$sd_f)) ||
-       any(sigma2$sd_f <= 0))) {
-    stop("`sigma2$sd_f` must contain one positive finite variance per functional modality")
+  if (!is.null(Y$Y_f)) {
+    sigma2$sd_f <- .mvf_functional_variances(sigma2$sd_f, lapply(Y$Y_f, ncol))
   }
   if (!is.null(Y$Y_u) &&
       (is.null(sigma2$sd_u) || length(sigma2$sd_u) != ncol(Y$Y_u) ||
@@ -114,7 +111,7 @@ init_prior_multfsusie <- function(Y,X, v1 ,
                                                                            gridmult       = gridmult,
                                                                            max_step_EM    = max_step_EM,
                                                                            tol_null_prior =  tol_null_prior,
-                                                                           sigma2         = sigma2$sd_f[k]
+                                                                           sigma2         = sigma2$sd_f[[k]]
                                                                            #TODO make it different depending on marks
                              )
         )
@@ -135,7 +132,7 @@ init_prior_multfsusie <- function(Y,X, v1 ,
                                                                            gridmult       = gridmult,
                                                                            max_step_EM    = max_step_EM,
                                                                            tol_null_prior =  tol_null_prior,
-                                                                           sigma2         = sigma2$sd_f[k]
+                                                                           sigma2         = sigma2$sd_f[[k]]
                                                                            #TODO make it different depending on marks
                              )
         )

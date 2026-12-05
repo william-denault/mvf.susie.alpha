@@ -7,7 +7,7 @@
 \usage{
 get_ER2(multfsusie.obj, Y, X, ...)
 
-\method{get_ER2}{multfsusie}(multfsusie.obj, Y, X, ind_analysis, ...)
+\method{get_ER2}{multfsusie}(multfsusie.obj, Y, X, ind_analysis, by_coefficient = FALSE, ...)
 }
 \arguments{
 \item{multfsusie.obj}{a multfsusie object}
@@ -15,6 +15,9 @@ get_ER2(multfsusie.obj, Y, X, ...)
 \item{Y}{matrix of observation}
 
 \item{X}{matri of covaraites}
+
+\item{by_coefficient}{If TRUE, return functional residual sums of squares
+as one vector per modality; otherwise sum over coefficients in each modality.}
 }
 \description{
 See title

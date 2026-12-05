@@ -113,12 +113,18 @@ rmse <-function (x,y){
 test_that("check if estimation of the effect is ok",{
 
 
-  expect_lte(  rmse(m2$fitted_func[[1]][[1]],eff[[1]]$func_effect[[1]]$sim_func) , 0.196 )
-  expect_lte(  rmse(m2$fitted_func[[1]][[2]],eff[[1]]$func_effect[[2]]$sim_func) , 0.15 )
-  expect_lte(  rmse(m2$fitted_func[[3]][[1]],eff[[2]]$func_effect[[1]]$sim_func) , 0.23 )
-  expect_lte(  rmse(m2$fitted_func[[3]][[2]],eff[[2]]$func_effect[[2]]$sim_func) , 0.23 )
-  expect_lte(  rmse(m2$fitted_func[[2]][[1]],eff[[3]]$func_effect[[1]]$sim_func) , 0.276 )
-  expect_lte(  rmse(m2$fitted_func[[2]][[2]],eff[[3]]$func_effect[[2]]$sim_func) , 0.124 )
+  # Effects are exchangeable: identify each truth by its causal SNP, rather
+  # than assuming the scalar-noise model's particular fitting order.
+  limits <- rbind(c(0.196,0.15),c(0.23,0.23),c(0.276,0.124))
+  for (truth in seq_along(true_pos)) {
+    fitted <- which(vapply(m2$cs,function(cs) true_pos[truth] %in% cs,logical(1)))
+    expect_length(fitted,1L)
+    for (modality in 1:2) {
+      expect_lte(rmse(m2$fitted_func[[fitted]][[modality]],
+                      eff[[truth]]$func_effect[[modality]]$sim_func),
+                 limits[truth,modality])
+    }
+  }
 
 })
 

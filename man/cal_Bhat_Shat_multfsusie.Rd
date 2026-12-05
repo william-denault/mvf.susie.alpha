@@ -24,8 +24,8 @@ coefficient matrices).}
 
 \item{sigma2}{multfsusie.obj$sigma2 — a list with components
 $sd_u  (length K_u, per univariate trait), and/or
-$sd_f  (numeric vector of length M, with exactly one
-       scalar residual variance per modality).}
+$sd_f (list of M coefficient variance vectors, or a
+       numeric vector of M modality variances).}
 
 \item{low_trait}{list of low-count masks: $low_u (vec of trait indices to
 mask) and $low_wc (length-M list of position-index vecs).}

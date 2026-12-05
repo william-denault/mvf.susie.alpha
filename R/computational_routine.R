@@ -8,8 +8,8 @@
 #' @param X          N x p predictor matrix.
 #' @param sigma2     multfsusie.obj$sigma2 — a list with components
 #'                     $sd_u  (length K_u, per univariate trait), and/or
-#'                     $sd_f  (numeric vector of length M, with exactly one
-#'                            scalar residual variance per modality).
+#'                     $sd_f (list of M coefficient variance vectors, or a
+#'                            numeric vector of M modality variances).
 #' @param low_trait  list of low-count masks: $low_u (vec of trait indices to
 #'                   mask) and $low_wc (length-M list of position-index vecs).
 #' @param ind_analysis  named list with $idx_u (length K_u of row vectors)
@@ -58,17 +58,11 @@ cal_Bhat_Shat_multfsusie <- function(Y, X, sigma2,
       stop("cal_Bhat_Shat_multfsusie: Y$Y_f present but sigma2$sd_f is NULL.")
     }
     M <- length(Y$Y_f)
-    if (is.list(sigma2$sd_f) || length(sigma2$sd_f) != M ||
-        anyNA(sigma2$sd_f) || any(!is.finite(sigma2$sd_f)) ||
-        any(sigma2$sd_f <= 0)) {
-      stop(paste0(
-        "cal_Bhat_Shat_multfsusie: sigma2$sd_f must be a positive numeric ",
-        "vector of length ", M, ", with one variance per functional modality."
-      ))
-    }
+    functional_variances <- .mvf_functional_variances(
+      sigma2$sd_f, lapply(Y$Y_f, ncol))
 
     res_f <- lapply(seq_len(M), function(m) {
-      sigma2_m <- sigma2$sd_f[m]
+      sigma2_m <- functional_variances[[m]]
       ind_m    <- if (has_ind) ind_analysis$idx_f[[m]] else NULL
       fsusieR:::cal_Bhat_Shat(Y            = Y$Y_f[[m]],
                               X            = X,
@@ -395,43 +389,29 @@ estimate_residual_variance <- function(multfsusie.obj,Y,X,... )
 estimate_residual_variance.multfsusie <- function(multfsusie.obj,Y,X, ind_analysis, ... )
 {
   variance_floor <- sqrt(.Machine$double.eps)
-  if (missing(ind_analysis)){
-    R2 <- get_ER2( multfsusie.obj, Y, X)
-    est_sd2 <-  list()
-    if(!is.null(R2$uni))
-    {
-      est_sd2$sd_u <- pmax(R2$uni/nrow(Y$Y_u), variance_floor)
-    }
-    if(!is.null(R2$f)){
-      n <- rep(nrow(Y$Y_f[[1]]), length(Y$Y_f) )
-      t <- do.call( c, lapply(1: length(Y$Y_f), function(k) ncol(Y$Y_f[[k]] ) ))
-      est_sd2$sd_f <- pmax(R2$f / (n*t), variance_floor)
-    }
-
-  }else{
-    R2 <- get_ER2( multfsusie.obj, Y, X, ind_analysis)
-    est_sd2 <-  list()
-    if(!is.null(R2$uni))
-    {
-      est_sd2$sd_u <- pmax(
-        R2$uni / lengths(ind_analysis$idx_u),
-        variance_floor
-      )
-    }
-    if(!is.null(R2$f)){# accounting for missing data points
-      n <-  do.call(c,  lapply( 1: length(Y$Y_f), function( k) (nrow(Y$Y_f[[k]])- ( nrow(Y$Y_f[[k]]) - length(ind_analysis$idx_f[[k]]) ))))
-      t <- do.call( c, lapply(1: length(Y$Y_f), function(k) ncol(Y$Y_f[[k]] ) ))
-      est_sd2$sd_f <- pmax(R2$f / (n*t), variance_floor)
-    }
-
+  per_coefficient <- identical(multfsusie.obj$residual_noise, "per_coefficient")
+  if (missing(ind_analysis)) {
+    ind_analysis <- list(
+      idx_f = lapply(Y$Y_f, function(y) seq_len(nrow(y))),
+      idx_u = lapply(seq_len(if (is.null(Y$Y_u)) 0L else ncol(Y$Y_u)), function(k) seq_len(nrow(Y$Y_u)))
+    )
   }
-
-
-
-
-
-  out <-  est_sd2
-  return(out)
+  R2 <- get_ER2(multfsusie.obj, Y, X, ind_analysis,
+                by_coefficient = per_coefficient)
+  out <- list()
+  if (!is.null(R2$uni)) {
+    out$sd_u <- pmax(R2$uni / lengths(ind_analysis$idx_u), variance_floor)
+  }
+  if (!is.null(R2$f)) {
+    if (per_coefficient) {
+      out$sd_f <- Map(function(r, idx) pmax(r / length(idx), variance_floor),
+                     R2$f, ind_analysis$idx_f)
+    } else {
+      out$sd_f <- pmax(R2$f / (lengths(ind_analysis$idx_f) *
+                               vapply(Y$Y_f, ncol, integer(1))), variance_floor)
+    }
+  }
+  out
 }
 
 

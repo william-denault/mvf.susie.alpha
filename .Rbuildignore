@@ -2,3 +2,6 @@
 ^\.Rproj\.user$
 ^\.positai$
 ^\.claude$
+^tmp$
+^output$
+^benchmarks$

@@ -41,8 +41,9 @@ multfsusie(
   multfsusie.obj = NULL,
   posthoc_prior_active = 0.5,
   posthoc_variant_prior = NULL,
-  standardize_Y = TRUE,
-  residual_variance = NULL
+  standardize_Y = FALSE,
+  residual_variance = NULL,
+  residual_noise = c("per_coefficient", "constant")
 )
 }
 \arguments{
@@ -171,6 +172,19 @@ positive scalar for every outcome, or a named list with components
 use \code{NA} for entries that should continue to be estimated. A fixed entry
 requires \code{standardize_Y = FALSE} for the same modality and cannot be
 combined with \code{quantile_trans = TRUE}.}
+
+\item{residual_noise}{Residual noise model for functional outcomes. The
+default, \code{"per_coefficient"}, independently estimates one variance per
+wavelet coefficient in each modality. \code{"constant"} estimates one
+variance per functional modality. Univariate traits retain one variance each.
+Estimates use posterior expected squared residuals, including coefficient
+and variable-assignment uncertainty, and are floored at
+\code{sqrt(.Machine$double.eps)}. Both modes use a diagonal noise model;
+interpolation-induced correlations are not estimated. Supplying
+\code{residual_variance} without this argument selects \code{"constant"}
+for compatibility. With explicit \code{"per_coefficient"}, a fixed modality
+variance applies to every coefficient in that modality. Resumed fits inherit
+their original noise model; changing it requires a new fit.}
 }
 \value{
 A \code{"multfsusie"} object. Effect-indexed fields have length
@@ -179,6 +193,14 @@ A \code{"multfsusie"} object. Effect-indexed fields have length
 use the original columns of \code{X}. \code{variable_index} records the
 columns used for fitting and \code{removed_variable_index} records excluded
 constant columns.
+The \code{residual_noise} field records the noise model. In
+\code{"per_coefficient"} mode, \code{sigma2$sd_f} is a list containing one
+variance vector per functional modality, in the order returned by the
+wavelet transform (detail coefficients followed by the scaling coefficient).
+In \code{"constant"} mode it is a numeric vector of modality variances.
+Despite their names, \code{sd_f} and \code{sd_u} store variances, not standard
+deviations. Convergence in coefficient mode checks both SNP probabilities
+and relative variance changes, including when \code{L = 1}.
 }
 \description{
 Implementation of the Multi-modal fSuSiE method.

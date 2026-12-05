@@ -1091,6 +1091,8 @@ get_ER2  <- function(multfsusie.obj,Y,X, ...)
 
 
 #' @rdname get_ER2
+#' @param by_coefficient If TRUE, return functional residual sums of squares
+#' as one vector per modality; otherwise sum over coefficients in each modality.
 #
 #' @method get_ER2 multfsusie
 #
@@ -1099,39 +1101,13 @@ get_ER2  <- function(multfsusie.obj,Y,X, ...)
 #' @export
 #' @keywords internal
 
-get_ER2.multfsusie <- function(multfsusie.obj, Y, X, ind_analysis, ...) {
+get_ER2.multfsusie <- function(multfsusie.obj, Y, X, ind_analysis,
+                                 by_coefficient = FALSE, ...) {
   has_ind_analysis <- !missing(ind_analysis)
   effect_mean <- lapply(seq_len(multfsusie.obj$L),
                         function(l) get_post_F(multfsusie.obj, l = l))
   effect_second_moment <- lapply(seq_len(multfsusie.obj$L),
                                  function(l) get_post_F2(multfsusie.obj, l = l))
-
-  expected_rss <- function(y, x, mean_by_effect, second_by_effect) {
-    if (length(mean_by_effect) == 0L) {
-      return(sum(y^2))
-    }
-
-    posterior_mean <- Reduce("+", mean_by_effect)
-    rss_at_mean <- sum((y - x %*% posterior_mean)^2)
-    d <- colSums(x^2)
-
-    variance_correction <- sum(vapply(
-      seq_along(mean_by_effect),
-      function(l) {
-        second_l <- second_by_effect[[l]]
-        weighted_second_moment <- if (is.null(dim(second_l))) {
-          sum(d * second_l)
-        } else {
-          sum(d * rowSums(second_l))
-        }
-
-        weighted_second_moment - sum((x %*% mean_by_effect[[l]])^2)
-      },
-      numeric(1)
-    ))
-
-    rss_at_mean + variance_correction
-  }
 
   ER2 <- list()
 
@@ -1142,7 +1118,7 @@ get_ER2.multfsusie <- function(multfsusie.obj, Y, X, ind_analysis, ...) {
       second_by_effect <- lapply(effect_second_moment,
                                  function(z) z$post_u_sd2[, k])
 
-      expected_rss(Y$Y_u[idx, k], X[idx, , drop = FALSE],
+      .mvf_expected_rss(Y$Y_u[idx, k], X[idx, , drop = FALSE],
                    mean_by_effect, second_by_effect)
     }, numeric(1))
   } else {
@@ -1150,16 +1126,17 @@ get_ER2.multfsusie <- function(multfsusie.obj, Y, X, ind_analysis, ...) {
   }
 
   if (!is.null(Y$Y_f)) {
-    ER2$f <- vapply(seq_along(Y$Y_f), function(k) {
+    ER2$f <- lapply(seq_along(Y$Y_f), function(k) {
       idx <- if (!has_ind_analysis) seq_len(nrow(X)) else ind_analysis$idx_f[[k]]
       mean_by_effect <- lapply(effect_mean, function(z) z$post_f[[k]])
       second_by_effect <- lapply(effect_second_moment,
                                  function(z) z$post_f_sd2[[k]])
 
-      expected_rss(Y$Y_f[[k]][idx, , drop = FALSE],
+      .mvf_expected_rss(Y$Y_f[[k]][idx, , drop = FALSE],
                    X[idx, , drop = FALSE],
                    mean_by_effect, second_by_effect)
-    }, numeric(1))
+    })
+    if (!by_coefficient) ER2$f <- vapply(ER2$f, sum, numeric(1))
   } else {
     ER2$f <- NULL
   }
@@ -2372,15 +2349,17 @@ update_residual_variance  <- function(multfsusie.obj,sigma2, ...)
 update_residual_variance.multfsusie <- function(multfsusie.obj,sigma2, ...)
 {
   if (!is.null(multfsusie.obj$n_wac)) {
-    n_modality <- length(multfsusie.obj$n_wac)
-    if (is.null(sigma2$sd_f) || is.list(sigma2$sd_f) ||
-        length(sigma2$sd_f) != n_modality || anyNA(sigma2$sd_f) ||
-        any(!is.finite(sigma2$sd_f)) || any(sigma2$sd_f <= 0)) {
-      stop(paste0(
-        "sigma2$sd_f must contain exactly one positive residual variance ",
-        "for each of the ", n_modality, " functional modalities"
-      ))
+    if (identical(multfsusie.obj$residual_noise, "per_coefficient")) {
+      if (!is.list(sigma2$sd_f) ||
+          !identical(as.integer(lengths(sigma2$sd_f)),
+                     as.integer(unlist(multfsusie.obj$n_wac)))) {
+        stop("sigma2$sd_f must be a list with one variance per wavelet coefficient")
+      }
+    } else if (!is.numeric(sigma2$sd_f) ||
+               length(sigma2$sd_f) != length(multfsusie.obj$n_wac)) {
+      stop("sigma2$sd_f must contain exactly one positive residual variance per functional modality")
     }
+    .mvf_functional_variances(sigma2$sd_f, multfsusie.obj$n_wac)
   }
   if (!is.null(multfsusie.obj$n_univ)) {
     n_trait <- multfsusie.obj$n_univ
