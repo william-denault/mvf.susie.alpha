@@ -16,3 +16,5 @@ inst/
 # RStudio files
 .Rproj.user/
 .Rproj.user
+/tmp/
+/output/
